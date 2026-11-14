@@ -80,8 +80,7 @@ const STACK_CSS = [HEADER_EDGE_CSS, NO_OVERFLOW_CSS].join("\n");
  * 寄与しないので、そこにある空白だけの text node を落とす。symbol・path・属性には
  * 触れず、その下(text / tspan など空白が意味を持ちうる要素)へも降りない。
  * 公開 hook の onPostRender から呼ぶので、placeholder から戻って sprite が作り直された
- * file にも効く。関数は定数のまま渡す — options は参照比較なので、毎 render 作ると
- * file が丸ごと描き直される。 */
+ * file にも効く。関数は定数のまま渡す(fileDiffOptions を参照)。 */
 function dropSpriteWhitespace(node: HTMLElement, _instance: unknown, phase: PostRenderPhase) {
   if (phase === "unmount") return;
   const sprite = node.shadowRoot?.querySelector("svg[data-icon-sprite]");
@@ -149,8 +148,8 @@ function FileActions({
 }
 
 /* この file をどう描くかの指定一式。`@pierre/diffs` の options は毎 render 作り
- * 直してよい(ライブラリ側が中身を比較する)が、unsafeCSS だけは文字列が変わると
- * file を丸ごと描き直すので、上の定数をそのまま渡す。 */
+ * 直してよい(ライブラリ側が key ごとに === で比べる)が、値が変わると file を丸ごと
+ * 描き直す。unsafeCSS の文字列と onPostRender の関数は、上の定数をそのまま渡す。 */
 function fileDiffOptions({
   entry,
   theme,
