@@ -1,4 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
+import type { PostRenderPhase } from "@pierre/diffs";
 import { FileDiff } from "@pierre/diffs/react";
 import { memo } from "react";
 import type { Theme } from "../settings/useSettings";
@@ -72,6 +73,26 @@ const NO_OVERFLOW_CSS = [
  * 渡したままだと本文が半分幅に潰れる。 */
 const SPLIT_CSS = [HEADER_EDGE_CSS, NO_OVERFLOW_CSS, SINGLE_SIDE_CSS].join("\n");
 const STACK_CSS = [HEADER_EDGE_CSS, NO_OVERFLOW_CSS].join("\n");
+
+/* ライブラリは描画中の file ごとに shadow root へ icon sprite を 1 つ差し込み、
+ * その markup は整形用の改行と字下げを text node のまま持つ(1.6.2 で 36 symbol に
+ * 109 個、sprite 201 node の半分以上)。sprite 直下と symbol 直下の空白は描画に
+ * 寄与しないので、そこにある空白だけの text node を落とす。symbol・path・属性には
+ * 触れず、その下(text / tspan など空白が意味を持ちうる要素)へも降りない。
+ * 公開 hook の onPostRender から呼ぶので、placeholder から戻って sprite が作り直された
+ * file にも効く。関数は定数のまま渡す — options は参照比較なので、毎 render 作ると
+ * file が丸ごと描き直される。 */
+function dropSpriteWhitespace(node: HTMLElement, _instance: unknown, phase: PostRenderPhase) {
+  if (phase === "unmount") return;
+  const sprite = node.shadowRoot?.querySelector("svg[data-icon-sprite]");
+  if (!sprite) return;
+  const symbols = [...sprite.children].filter((el) => el.localName === "symbol");
+  for (const child of [sprite, ...symbols].flatMap((el) => [...el.childNodes])) {
+    if (isBlankText(child)) child.remove();
+  }
+}
+
+const isBlankText = (node: Node) => node.nodeType === Node.TEXT_NODE && !node.textContent?.trim();
 
 /* ファイル名ヘッダの右側に並ぶ操作。ラベルに file 名を入れるのは、入れないと
  * 全 file のボタンとチェックが同名で並び、支援技術の要素一覧から区別できないため。 */
@@ -159,6 +180,7 @@ function fileDiffOptions({
     overflow: "wrap" as const,
     diffStyle: stack ? ("unified" as const) : ("split" as const),
     unsafeCSS: stack ? STACK_CSS : SPLIT_CSS,
+    onPostRender: dropSpriteWhitespace,
     tokenizeMaxLineLength: TOKENIZE_MAX_LINE_LENGTH,
     maxLineDiffLength: TOKENIZE_MAX_LINE_LENGTH,
     /* 内容量が多すぎる file は highlight / 行内 word 差分を切る。どちらも描画範囲

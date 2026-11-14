@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { SVGSpriteSheet } from "@pierre/diffs";
 import { http, HttpResponse, type RequestHandler } from "msw";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { App } from "../app/App";
@@ -880,6 +881,61 @@ describe("diff オーバーレイ", () => {
     const sidebar = within(overlay).getByRole("region", { name: "変更ファイル" });
     expect(within(sidebar).getAllByRole("listitem")).toHaveLength(500);
     expect(countMountedNodes()).toBeLessThan(120_000);
+  });
+
+  it("icon sprite から空白の text node だけを落とし、描き直しても全 symbol と参照先を保つ", async () => {
+    /* 期待値はライブラリの sprite から空白だけの text node を除いたもの。symbol・path・
+     * 属性は 1 つも欠けず、header などの icon(<use href>)は同じ shadow root の
+     * symbol を引けること。 */
+    const template = document.createElement("div");
+    template.innerHTML = SVGSpriteSheet;
+    const walker = document.createTreeWalker(template, NodeFilter.SHOW_TEXT);
+    const blanks: Node[] = [];
+    while (walker.nextNode()) {
+      if (!walker.currentNode.textContent?.trim()) blanks.push(walker.currentNode);
+    }
+    expect(blanks.length).toBeGreaterThan(0);
+    for (const blank of blanks) blank.parentNode!.removeChild(blank);
+    const expected = template.innerHTML;
+    /* 設定の見本(DiffThemePreview)も FileDiff を描くので、overlay の本文に限る */
+    const expectSpritesIntact = (scope: HTMLElement) => {
+      const roots = [...scope.querySelectorAll("diffs-container")].map((el) => el.shadowRoot!);
+      expect(roots).toHaveLength(2);
+      for (const root of roots) {
+        const sprite = root.querySelector("svg[data-icon-sprite]")!;
+        expect(sprite.outerHTML).toBe(expected);
+        const refs = [...root.querySelectorAll("use")].map((use) => use.getAttribute("href")!);
+        expect(refs.length).toBeGreaterThan(0);
+        for (const ref of refs) expect(sprite.querySelector(ref)).not.toBeNull();
+      }
+    };
+    const user = setup(http.get("/api/diff", () => HttpResponse.json(twoFileDiff())));
+
+    const overlay = await openOverlay(user);
+    await waitFor(() => {
+      expect(shadowText()).toContain("hello_marker");
+    });
+    expectSpritesIntact(overlay);
+
+    await user.click(within(overlay).getByRole("button", { name: "すべて折りたたむ" }));
+    await waitFor(() => {
+      expect(shadowText()).not.toContain("hello_marker");
+    });
+    expectSpritesIntact(overlay);
+
+    await user.click(within(overlay).getByRole("button", { name: "すべて展開" }));
+    await waitFor(() => {
+      expect(shadowText()).toContain("hello_marker");
+    });
+    expectSpritesIntact(overlay);
+
+    await user.click(within(overlay).getByRole("button", { name: "テーマ設定" }));
+    const settings = await screen.findByRole("dialog", { name: "設定" });
+    await user.click(within(settings).getByRole("radio", { name: "ダーク" }));
+    await waitFor(() => {
+      expect(overlay).toHaveAttribute("data-theme", "dark");
+    });
+    expectSpritesIntact(overlay);
   });
 
   it("再取得で入れ替わった file に、前の patch の展開状態を持ち込まない", async () => {
